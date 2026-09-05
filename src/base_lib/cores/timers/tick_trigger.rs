@@ -73,6 +73,7 @@ impl TimerControl for InfiniteTickTrigger {
 }
 
 impl CyclicalTrigger for InfiniteTickTrigger {
+    /// 一帧内有限次调用，防止掉帧后在这里卡死
     fn try_trigger_once(&mut self, _: ()) -> bool {
         if self.elapsed >= self.cycle {
             self.elapsed -= self.cycle;

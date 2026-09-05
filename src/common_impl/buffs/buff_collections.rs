@@ -28,10 +28,10 @@ fn new_fx_index_map<K, V>() -> FxIndexMap<K, V> {
 type BuffKey<const SORTED: bool, S> = <BuffMeta<SORTED, S> as Upsert>::Id;
 
 /// buff 实体
-pub(super) struct BuffEntity<const SORTED: bool, S: FixedName, Ctx> {
-    trigger: BuffTrigger,
-    pub(super) buff_meta: BuffMeta<SORTED, S>,
-    runtime: BuffRuntime<SORTED, S, Ctx>,
+pub struct BuffEntity<const SORTED: bool, S: FixedName, Ctx> {
+    pub trigger: BuffTrigger,
+    pub buff_meta: BuffMeta<SORTED, S>,
+    pub runtime: BuffRuntime<SORTED, S, Ctx>,
 }
 
 impl<const SORTED: bool, S: FixedName, Ctx> BuffEntity<SORTED, S, Ctx> {
@@ -74,7 +74,7 @@ impl<const SORTED: bool, S: FixedName, Ctx> BuffEntity<SORTED, S, Ctx> {
 ///
 /// 在 OO 中，可以使用该实现，在 ECS 中建议一个 Buff 作为一个 subEntity
 pub struct BuffCollection<const SORTED: bool, S: FixedName, Ctx> {
-    ll: FxIndexMap<BuffKey<SORTED, S>, BuffEntity<SORTED, S, Ctx>>,
+    pub(super) ll: FxIndexMap<BuffKey<SORTED, S>, BuffEntity<SORTED, S, Ctx>>,
 }
 
 impl<const SORTED: bool, S: FixedName, Ctx> Default for BuffCollection<SORTED, S, Ctx> {
@@ -109,5 +109,10 @@ impl<const SORTED: bool, S: FixedName, Ctx> BuffCollection<SORTED, S, Ctx> {
         key: BuffKey<SORTED, S>,
     ) -> indexmap::map::Entry<'_, BuffKey<SORTED, S>, BuffEntity<SORTED, S, Ctx>> {
         self.ll.entry(key)
+    }
+
+    #[inline]
+    pub fn values_mut(&mut self) -> indexmap::map::ValuesMut<'_, BuffKey<SORTED, S>, BuffEntity<SORTED, S, Ctx>> {
+        self.ll.values_mut()
     }
 }
