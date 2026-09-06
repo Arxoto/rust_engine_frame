@@ -14,7 +14,8 @@ use crate::{
     base_lib::{cores::unify_types::FixedName, eff_attr::upserts::Upsert},
     common_impl::buffs::{
         buff_definition::BuffMeta,
-        buff_runtimes::{BuffData, BuffDataMut, BuffRuntime, BuffShooter, BuffTrigger},
+        buff_runtimes::{BuffData, BuffDataMut, BuffRuntime, BuffShooter},
+        buff_triggers::BuffTrigger,
     },
 };
 
@@ -62,7 +63,7 @@ impl<const SORTED: bool, S: FixedName, Ctx> BuffEntity<SORTED, S, Ctx> {
         let Self {
             trigger,
             buff_meta,
-            mut runtime,
+            runtime,
         } = self;
 
         let buff_data = BuffData::new(trigger, buff_meta);
@@ -90,6 +91,10 @@ impl<const SORTED: bool, S: FixedName, Ctx> BuffCollection<SORTED, S, Ctx> {
         }
     }
 
+    pub fn get(&self, key: &BuffKey<SORTED, S>) -> Option<&BuffEntity<SORTED, S, Ctx>> {
+        self.ll.get(key)
+    }
+
     #[inline]
     pub(super) fn remove(
         &mut self,
@@ -102,6 +107,18 @@ impl<const SORTED: bool, S: FixedName, Ctx> BuffCollection<SORTED, S, Ctx> {
         }
     }
 
+    /// for delete
+    #[inline]
+    pub(super) fn remove_if<F>(
+        &mut self,
+        pred: F,
+    ) -> indexmap::map::ExtractIf<'_, BuffKey<SORTED, S>, BuffEntity<SORTED, S, Ctx>, F>
+    where
+        F: FnMut(&BuffKey<SORTED, S>, &mut BuffEntity<SORTED, S, Ctx>) -> bool,
+    {
+        self.ll.extract_if(.., pred)
+    }
+
     /// for upsert
     #[inline]
     pub(super) fn entry(
@@ -112,7 +129,9 @@ impl<const SORTED: bool, S: FixedName, Ctx> BuffCollection<SORTED, S, Ctx> {
     }
 
     #[inline]
-    pub fn values_mut(&mut self) -> indexmap::map::ValuesMut<'_, BuffKey<SORTED, S>, BuffEntity<SORTED, S, Ctx>> {
+    pub fn values_mut(
+        &mut self,
+    ) -> indexmap::map::ValuesMut<'_, BuffKey<SORTED, S>, BuffEntity<SORTED, S, Ctx>> {
         self.ll.values_mut()
     }
 }

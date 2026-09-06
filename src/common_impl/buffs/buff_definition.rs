@@ -7,6 +7,7 @@ use crate::base_lib::{
 };
 
 /// buff 允许堆叠层数
+#[derive(Debug, Clone)]
 pub struct BuffMeta<const SORTED: bool, S: FixedName> {
     /// 效果载体
     pub eff: Effect<S>,

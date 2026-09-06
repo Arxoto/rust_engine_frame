@@ -2,7 +2,7 @@
 //!
 //! 堆叠维度
 //! - [`super::buff_definition::BuffMeta`] 可以值覆盖、值选取最大值、层数堆叠、修改堆叠上限、修改堆叠削减
-//! - [`super::buff_runtimes::BuffTrigger`] 可以选择重置触发次数、覆盖触发上限，重置计时、覆盖持续时间
+//! - [`super::buff_triggers::BuffTrigger`] 可以选择重置触发次数、覆盖触发上限，重置计时、覆盖持续时间
 //!
 //! 复杂实现举例
 //! - 在一定时间内逐渐增强，到时间后触发技能
@@ -35,7 +35,7 @@ use crate::{
     },
     common_impl::buffs::{
         buff_collections::{BuffCollection, BuffEntity},
-        buff_runtimes::{BuffData, BuffMounter, BuffShooter, BuffTrigger},
+        buff_runtimes::{BuffData, BuffLogic, BuffShooter},
     },
 };
 
@@ -43,7 +43,7 @@ pub fn add_buff<const SORTED: bool, S: FixedName, Ctx>(
     ctx: &mut Ctx,
     buffs: &mut BuffCollection<SORTED, S, Ctx>,
     buff_data: BuffData<SORTED, S>,
-    buff_mounter: &impl BuffMounter<SORTED, S, Ctx>,
+    buff_logic: &impl BuffLogic<SORTED, S, Ctx>,
 ) {
     let key = buff_data.meta.gen_id();
     match buffs.entry(key) {
@@ -52,7 +52,7 @@ pub fn add_buff<const SORTED: bool, S: FixedName, Ctx>(
             buff_entity.shoot(BuffShooter::MergedReset(buff_data), ctx);
         }
         indexmap::map::Entry::Vacant(entry) => {
-            let buff_changer = buff_mounter.mount_buff(&buff_data, ctx);
+            let buff_changer = buff_logic.mount_buff(&buff_data, ctx);
 
             let buff_entity = BuffEntity::new_from(buff_data, buff_changer);
             entry.insert(buff_entity);
@@ -75,33 +75,251 @@ pub fn tick_buff_timer<const SORTED: bool, S: FixedName, Ctx>(
     buffs: &mut BuffCollection<SORTED, S, Ctx>,
 ) {
     for buff_entity in buffs.values_mut() {
-        match &mut buff_entity.trigger {
-            BuffTrigger::Inf(trigger) => {
-                trigger.tick(delta);
-            }
-            BuffTrigger::FewShot(trigger) => {
-                trigger.tick(delta);
-            }
-        }
+        buff_entity.trigger.tick(delta);
     }
 }
 
-pub fn trigger_buff<const SORTED: bool, S: FixedName, Ctx>(
+pub fn trigger_shootable_buff<const SORTED: bool, S: FixedName, Ctx>(
     ctx: &mut Ctx,
     buffs: &mut BuffCollection<SORTED, S, Ctx>,
 ) {
     for buff_entity in buffs.values_mut() {
-        match &mut buff_entity.trigger {
-            BuffTrigger::Inf(trigger) => {
-                if trigger.try_trigger_once(()) {
-                    buff_entity.shoot(BuffShooter::TimeTrigger, ctx);
-                }
+        if buff_entity.trigger.try_trigger_once(()) {
+            buff_entity.shoot(BuffShooter::TimeTrigger, ctx);
+        }
+    }
+}
+
+pub fn rm_completed_buff<const SORTED: bool, S: FixedName, Ctx>(
+    ctx: &mut Ctx,
+    buffs: &mut BuffCollection<SORTED, S, Ctx>,
+) {
+    let removed_buffs =
+        buffs.remove_if(|_buff_key, buff_entity| buff_entity.trigger.is_completed(()));
+
+    for (_buff_key, removed_buff) in removed_buffs {
+        removed_buff.unmount(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        base_lib::{
+            cores::timers::{tick_trigger::FewShotTickTrigger, tiny_timer::TimerControl},
+            eff_attr::effects::Effect,
+        },
+        common_impl::buffs::{
+            buff_definition::BuffMeta,
+            buff_runtimes::{BuffChangerFn, BuffRuntime},
+            buff_triggers::BuffTrigger,
+        },
+    };
+
+    use super::*;
+
+    struct WorldCtx {
+        name: String,
+        sum: f64,
+    }
+
+    impl Default for WorldCtx {
+        fn default() -> Self {
+            Self {
+                name: "origin_world".to_string(),
+                sum: 0.0,
             }
-            BuffTrigger::FewShot(trigger) => {
-                if trigger.try_trigger_once(()) {
-                    buff_entity.shoot(BuffShooter::TimeTrigger, ctx);
-                }
-            }
+        }
+    }
+
+    /// 效果来源
+    const FROM_NAME: &str = "from_name";
+    /// 效果名称
+    const EFFECT_NAME: &str = "effect_name";
+    /// 最多触发 5 次，而后过期
+    const MAX_TRIGGER_TIMES: u32 = 5;
+    /// 最大堆叠层数
+    const MAX_STACK: u32 = 5;
+
+    /// - 周期 1s 触发一次
+    /// - 基础效果值 1.0
+    /// - 基础堆叠层数 1
+    fn new_buff_data() -> BuffData<true, String> {
+        BuffData {
+            trigger: BuffTrigger::FewShot(FewShotTickTrigger::new(1.0, MAX_TRIGGER_TIMES)),
+            meta: BuffMeta {
+                eff: Effect::new(FROM_NAME.to_string(), EFFECT_NAME.to_string(), 1.0),
+                stack: 1,
+                max_stack: MAX_STACK,
+            },
+        }
+    }
+
+    /// 测试用的 Buff 逻辑
+    ///
+    /// - 挂载逻辑：将世界命名为效果名称
+    /// - 合并逻辑：重置计时、堆叠层数
+    /// - 触发逻辑：世界统计累加
+    /// - 卸载逻辑：回退闭包里保存的世界名称
+    ///   - 实际项目中不能这么暴力，因为不同类的 buff 若有相同操作，则不同的挂载卸载顺序会引发一致性问题
+    ///   - 同类 buff 无此问题，因为合并 buff 不会触发挂载逻辑
+    struct TestBuffLogic;
+
+    impl BuffLogic<true, String, WorldCtx> for TestBuffLogic {
+        fn mount_buff(
+            &self,
+            data: &BuffData<true, String>,
+            ctx: &mut WorldCtx,
+        ) -> BuffRuntime<true, String, WorldCtx> {
+            // 挂载逻辑
+            let new_world_name = data.meta.eff.get_effect_name().clone();
+            let world_name = std::mem::replace(&mut ctx.name, new_world_name);
+
+            BuffChangerFn::create(
+                |origin, shooter, context: &mut WorldCtx| match shooter {
+                    // 合并逻辑
+                    BuffShooter::MergedReset(buff_data) => {
+                        origin.trigger.reset(());
+                        origin.meta.add_stack(&buff_data.meta);
+                    }
+                    // 触发逻辑
+                    BuffShooter::TimeTrigger => {
+                        context.sum += origin.meta.eff.get_effect_value() * origin.meta.stack as f64
+                    }
+                },
+                move |_buff_data, context| {
+                    // 卸载逻辑
+                    context.name = world_name;
+                },
+            )
+        }
+    }
+
+    #[test]
+    fn test_add_rm() {
+        let mut ctx = WorldCtx::default();
+        let buffs = &mut BuffCollection::new();
+        let buff_data: BuffData<true, String> = new_buff_data();
+
+        add_buff(&mut ctx, buffs, buff_data.clone(), &TestBuffLogic);
+        assert_eq!(ctx.name, EFFECT_NAME);
+
+        let buff_entity = buffs.get(&buff_data.meta.gen_id()).unwrap();
+        assert_eq!(buff_entity.buff_meta.stack, 1);
+        assert_eq!(buff_entity.buff_meta.eff.get_effect_value(), 1.0);
+
+        // 强制删除
+
+        rm_buff(&mut ctx, buffs, buff_data.meta.gen_id());
+        assert!(buffs.get(&buff_data.meta.gen_id()).is_none());
+        assert_eq!(ctx.name, WorldCtx::default().name);
+    }
+
+    #[test]
+    fn test_add_merge() {
+        let mut ctx = WorldCtx::default();
+        let buffs = &mut BuffCollection::new();
+        let buff_data: BuffData<true, String> = new_buff_data();
+
+        add_buff(&mut ctx, buffs, buff_data.clone(), &TestBuffLogic);
+        let buff_entity = buffs.get(&buff_data.meta.gen_id()).unwrap();
+        assert_eq!(buff_entity.buff_meta.stack, 1);
+        assert_eq!(buff_entity.buff_meta.eff.get_effect_value(), 1.0);
+
+        add_buff(&mut ctx, buffs, buff_data.clone(), &TestBuffLogic);
+        let buff_entity = buffs.get(&buff_data.meta.gen_id()).unwrap();
+        assert_eq!(buff_entity.buff_meta.stack, 2);
+        assert_eq!(buff_entity.buff_meta.eff.get_effect_value(), 1.0);
+    }
+
+    #[test]
+    fn test_tick_trigger() {
+        let mut ctx = WorldCtx::default();
+        let buffs = &mut BuffCollection::new();
+        let buff_data: BuffData<true, String> = new_buff_data();
+
+        let mut current_value = 0.0;
+
+        // 一层 buff
+        add_buff(&mut ctx, buffs, buff_data.clone(), &TestBuffLogic);
+
+        for (delta_time, delta_value) in [(0.5, 0.0), (1.0, 1.0), (1.0, 1.0)] {
+            tick_buff_timer(delta_time, buffs);
+            trigger_shootable_buff(&mut ctx, buffs);
+            rm_completed_buff(&mut ctx, buffs);
+
+            current_value += delta_value;
+            assert_eq!(ctx.sum, current_value);
+        }
+
+        // 两层 buff
+        add_buff(&mut ctx, buffs, buff_data.clone(), &TestBuffLogic);
+
+        for (delta_time, delta_value) in [(1.0, 2.0), (1.0, 2.0)] {
+            tick_buff_timer(delta_time, buffs);
+            trigger_shootable_buff(&mut ctx, buffs);
+            rm_completed_buff(&mut ctx, buffs);
+
+            current_value += delta_value;
+            assert_eq!(ctx.sum, current_value);
+        }
+
+        // 三层 buff
+        add_buff(&mut ctx, buffs, buff_data.clone(), &TestBuffLogic);
+
+        for (delta_time, delta_value) in [(1.0, 3.0), (1.0, 3.0)] {
+            tick_buff_timer(delta_time, buffs);
+            trigger_shootable_buff(&mut ctx, buffs);
+            rm_completed_buff(&mut ctx, buffs);
+
+            current_value += delta_value;
+            assert_eq!(ctx.sum, current_value);
+        }
+
+        // 最大层数
+        for _ in 0..MAX_STACK {
+            add_buff(&mut ctx, buffs, buff_data.clone(), &TestBuffLogic);
+        }
+
+        for (delta_time, delta_value) in [
+            (1.0, 1.0 * MAX_STACK as f64),
+            (1.0, 1.0 * MAX_STACK as f64),
+            (1.0, 1.0 * MAX_STACK as f64),
+        ] {
+            tick_buff_timer(delta_time, buffs);
+            trigger_shootable_buff(&mut ctx, buffs);
+            rm_completed_buff(&mut ctx, buffs);
+
+            current_value += delta_value;
+            assert_eq!(ctx.sum, current_value);
+        }
+
+        // 重置时间然后过期
+        add_buff(&mut ctx, buffs, buff_data.clone(), &TestBuffLogic);
+
+        for _ in 0..MAX_TRIGGER_TIMES {
+            let delta_time = 1.0;
+            let delta_value = 1.0 * MAX_STACK as f64;
+
+            tick_buff_timer(delta_time, buffs);
+            trigger_shootable_buff(&mut ctx, buffs);
+            rm_completed_buff(&mut ctx, buffs);
+
+            current_value += delta_value;
+            assert_eq!(ctx.sum, current_value);
+        }
+
+        // 过期后被删除
+        rm_buff(&mut ctx, buffs, buff_data.meta.gen_id());
+        assert!(buffs.get(&buff_data.meta.gen_id()).is_none());
+
+        // 过期后不再变化
+        for _ in 0..3 {
+            tick_buff_timer(1.0, buffs);
+            trigger_shootable_buff(&mut ctx, buffs);
+            rm_completed_buff(&mut ctx, buffs);
+
+            assert_eq!(ctx.sum, current_value);
         }
     }
 }
