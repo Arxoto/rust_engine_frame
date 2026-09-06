@@ -10,12 +10,14 @@
 //! - 生命值 [`super::damages::Health`]
 //!   - 直接正相关 [`Strength`] see [`calc_health_max`]
 //! - 替身护盾 [`super::damages::ShieldSubstitute`]
-//!   - 直接正相关 [`Belief`] todo 信念超过阈值才能激发替身护盾
+//!   - 直接正相关 [`Belief`] （数值策划实现）
+//!   - 信念超过阈值才能激发替身护盾
 //! - 防护护盾 [`super::damages::ShieldDefence`]
 //!   - 直接正相关 [`ArmorHard`] see [`calc_defence_shield`]
-//!   - 间接正相关 [`Strength`] todo 数值上盔甲坚韧与质量呈正相关，气力决定可穿戴质量，因此可以近似取代
+//!   - 间接正相关 [`Strength`] （数值策划实现）
+//!   - 数值上盔甲坚韧与质量呈正相关，气力决定可穿戴质量，因此可以近似取代
 //! - 奥术护盾 [`super::damages::ShieldArcane`]
-//!   - 直接正相关 [`Belief`] todo
+//!   - 直接正相关 [`Belief`] （数值策划实现）
 //!
 //! 不同 【伤害类型】 [`SurvivalEffType`] 对应的 【生命值和护盾值】 see [`SurvivalEffType`]
 //!
