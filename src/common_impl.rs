@@ -2,7 +2,8 @@
 //!
 //! 类型命名开始与游戏玩法相关
 
+// Buff System Component
+pub mod buffs;
+
 // Combat System Component
 pub mod combats;
-
-pub mod buffs;
