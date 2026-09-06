@@ -47,7 +47,7 @@ impl<const SORTED: bool, S: FixedName, Ctx> BuffEntity<SORTED, S, Ctx> {
         }
     }
 
-    pub(super) fn shoot(&mut self, shooter: BuffShooter<SORTED, S>, ctx: Ctx) {
+    pub(super) fn shoot(&mut self, shooter: BuffShooter<SORTED, S>, ctx: &mut Ctx) {
         let Self {
             trigger,
             buff_meta,
@@ -58,7 +58,7 @@ impl<const SORTED: bool, S: FixedName, Ctx> BuffEntity<SORTED, S, Ctx> {
         runtime.shoot(buff_data, shooter, ctx);
     }
 
-    pub(super) fn unmount(self, ctx: Ctx) {
+    pub(super) fn unmount(self, ctx: &mut Ctx) {
         let Self {
             trigger,
             buff_meta,

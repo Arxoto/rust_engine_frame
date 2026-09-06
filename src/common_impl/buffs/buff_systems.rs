@@ -28,16 +28,19 @@
 use crate::{
     base_lib::{
         cores::{
-            timers::tiny_timer::{CyclicalTrigger, Tickable, TimerView}, unify_types::FixedName,
-        }, eff_attr::{effects::EffId, upserts::Upsert},
-    }, common_impl::buffs::{
+            timers::tiny_timer::{CyclicalTrigger, Tickable, TimerView},
+            unify_types::FixedName,
+        },
+        eff_attr::{effects::EffId, upserts::Upsert},
+    },
+    common_impl::buffs::{
         buff_collections::{BuffCollection, BuffEntity},
         buff_runtimes::{BuffData, BuffMounter, BuffShooter, BuffTrigger},
     },
 };
 
 pub fn add_buff<const SORTED: bool, S: FixedName, Ctx>(
-    ctx: Ctx,
+    ctx: &mut Ctx,
     buffs: &mut BuffCollection<SORTED, S, Ctx>,
     buff_data: BuffData<SORTED, S>,
     buff_mounter: &impl BuffMounter<SORTED, S, Ctx>,
@@ -58,7 +61,7 @@ pub fn add_buff<const SORTED: bool, S: FixedName, Ctx>(
 }
 
 pub fn rm_buff<const SORTED: bool, S: FixedName, Ctx>(
-    ctx: Ctx,
+    ctx: &mut Ctx,
     buffs: &mut BuffCollection<SORTED, S, Ctx>,
     buff_id: EffId<S>,
 ) {
@@ -69,31 +72,35 @@ pub fn rm_buff<const SORTED: bool, S: FixedName, Ctx>(
 
 pub fn tick_buff_timer<const SORTED: bool, S: FixedName, Ctx>(
     delta: f64,
-    buff_entity: &mut BuffEntity<SORTED, S, Ctx>,
+    buffs: &mut BuffCollection<SORTED, S, Ctx>,
 ) {
-    match &mut buff_entity.trigger {
-        BuffTrigger::Inf(trigger) => {
-            trigger.tick(delta);
-        }
-        BuffTrigger::FewShot(trigger) => {
-            trigger.tick(delta);
+    for buff_entity in buffs.values_mut() {
+        match &mut buff_entity.trigger {
+            BuffTrigger::Inf(trigger) => {
+                trigger.tick(delta);
+            }
+            BuffTrigger::FewShot(trigger) => {
+                trigger.tick(delta);
+            }
         }
     }
 }
 
 pub fn trigger_buff<const SORTED: bool, S: FixedName, Ctx>(
-    ctx: Ctx,
-    buff_entity: &mut BuffEntity<SORTED, S, Ctx>,
+    ctx: &mut Ctx,
+    buffs: &mut BuffCollection<SORTED, S, Ctx>,
 ) {
-    match &mut buff_entity.trigger {
-        BuffTrigger::Inf(trigger) => {
-            if trigger.try_trigger_once(()) {
-                buff_entity.shoot(BuffShooter::TimeTrigger, ctx);
+    for buff_entity in buffs.values_mut() {
+        match &mut buff_entity.trigger {
+            BuffTrigger::Inf(trigger) => {
+                if trigger.try_trigger_once(()) {
+                    buff_entity.shoot(BuffShooter::TimeTrigger, ctx);
+                }
             }
-        }
-        BuffTrigger::FewShot(trigger) => {
-            if trigger.try_trigger_once(()) {
-                buff_entity.shoot(BuffShooter::TimeTrigger, ctx);
+            BuffTrigger::FewShot(trigger) => {
+                if trigger.try_trigger_once(()) {
+                    buff_entity.shoot(BuffShooter::TimeTrigger, ctx);
+                }
             }
         }
     }
