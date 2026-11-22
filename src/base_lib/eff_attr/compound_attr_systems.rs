@@ -28,29 +28,31 @@ pub fn apply_alter<EffType>(
     compound_attr: &mut impl CompoundAttr<EffType>,
     compound_attr_bound: &impl CompoundAttrBound<EffType>,
     eff_type: EffType,
-    mut delta_val: f64,
+    delta_val: f64,
 ) where
     EffType: AttrLayerEffType,
 {
+    let mut remaining: f64 = delta_val;
     let layer_iter = AttrLayerEffTypeIter::from(eff_type);
     for current_layer in layer_iter {
         let attr = compound_attr.get_attr_mut(current_layer);
         let bound_range = compound_attr_bound.gen_bound_range(current_layer);
 
         let old_val = attr.get_pending_value();
-        attr.apply_alter(delta_val);
+        attr.apply_alter(remaining);
         attr.clamp_by(bound_range);
         let new_val = attr.get_pending_value();
 
         if new_val > 0.0 {
-            // 如果最小值强制护盾没有击破，那么不应该继续往下
+            // 如果护盾没有击破，那么不应该继续往下（短路节约计算）
+            //   若最小值钳制生效，更不应该继续往下
             // 对于增益效果，就算类型允许向下传递，也会被强制截断
-            // 就算设计上想要允许传递，效果表现为优先填充护盾，护盾满了再治疗生命值，这个设计本身也很奇怪
+            //   就算设计上想要允许传递，效果表现为优先填充护盾，护盾满了再治疗生命值，这个设计本身也很奇怪
             return;
         }
 
         let diff_val = new_val - old_val;
-        delta_val -= diff_val;
+        remaining -= diff_val;
     }
 }
 
@@ -59,20 +61,21 @@ pub fn apply_alter_safety<EffType>(
     compound_attr: &mut impl CompoundAttr<EffType>,
     compound_attr_bound: &impl CompoundAttrBound<EffType>,
     eff_type: EffType,
-    mut delta_val: f64,
+    delta_val: f64,
     must_ge: f64,
 ) -> bool
 where
     EffType: AttrLayerEffType,
 {
+    let mut remaining: f64 = delta_val;
     let bottom_layer = eff_type.stop_at();
     let layer_iter = AttrLayerEffTypeIter::from(eff_type);
     for current_layer in layer_iter {
-        let attr = compound_attr.get_attr_mut(current_layer);
+        let attr: &BoundedAttr = compound_attr.get_attr_mut(current_layer);
         let bound_range = compound_attr_bound.gen_bound_range(current_layer);
 
         let old_val = attr.get_pending_value();
-        let new_val = attr.calc_clamped_pending(bound_range, delta_val);
+        let new_val = attr.calc_clamped_pending(bound_range, remaining);
 
         // 最后一轮迭代，直接判断
         if current_layer == bottom_layer {
@@ -92,7 +95,7 @@ where
         }
 
         let diff_val = new_val - old_val;
-        delta_val -= diff_val;
+        remaining -= diff_val;
     }
 
     // 逻辑复杂，直接调用应用修改的函数

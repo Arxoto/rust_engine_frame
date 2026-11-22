@@ -9,7 +9,7 @@ use crate::{
     common_impl::combats::{
         combat_inherents::Belief,
         energies::{
-            EnergyAttrRef, EnergyBoundRef, EnergyEffBuffer, EnergyEffType, ExternalEnergy,
+            EnergyAttrRef, EnergyBoundRef, EnergyEffType, EnergyNormalizedAttrEff, ExternalEnergy,
             ExternalEnergyUpper, Magicka, MagickaEnergyLevel, MagickaUpper,
         },
     },
@@ -18,31 +18,31 @@ use crate::{
 /// 能量的参考基线，用作伤害增幅计算
 const MAGICKA_BASELINE: f64 = 100.0;
 
-/// 花费能量(硬扣): 推入 buffer
-pub fn cost_magicka<S: FixedName>(
+/// 能量消耗方式作为参数：可根据设计进行选择，若想要在额外能量不足时也能强制释放法术，则在函数调用前进行判断
+pub fn normalize_energy_eff<S: FixedName>(
+    cost_type: EnergyEffType,
     magicka: &Magicka,
     magicka_upper: &MagickaUpper,
-    buffer: &mut EnergyEffBuffer<S>,
     eff: AttrAlterEff<S>,
-) {
-    let real_val = eff.calc_alter_val(&magicka.0, &magicka_upper.0);
-    buffer.push_delta_val(real_val);
+) -> EnergyNormalizedAttrEff<S> {
+    let delta_val = eff.calc_alter_val(&magicka.0, &magicka_upper.0);
+    let mut eff = eff.take_eff();
+    eff.set_effect_value(delta_val);
+    EnergyNormalizedAttrEff { cost_type, eff }
 }
 
-/// 结算能量花费，处理 [`cost_magicka`] 中推入 buffer 的效果
-pub fn apply_magicka_cost<S: FixedName>(
+/// 花费能量(硬扣): 一帧内基本不会连续多次施法，无需 buffer ，直接修改 pending
+///
+/// 一般用于【强制削减法力】
+pub fn cost_magicka<S: FixedName>(
     magicka: &mut Magicka,
     ex_energy: &mut ExternalEnergy,
     magicka_upper: &MagickaUpper,
     ex_energy_upper: &ExternalEnergyUpper,
-    eff_buffer: &mut EnergyEffBuffer<S>,
+    eff: EnergyNormalizedAttrEff<S>,
 ) {
-    let delta_val = eff_buffer.take_delta_val();
-    if delta_val == 0.0 {
-        return;
-    }
-
-    // alter
+    let cost_type = eff.cost_type;
+    let delta_val = eff.eff.get_effect_value();
 
     let mut attrs = EnergyAttrRef { magicka, ex_energy };
     let attr_bounds = EnergyBoundRef {
@@ -50,24 +50,26 @@ pub fn apply_magicka_cost<S: FixedName>(
         ex_energy_upper,
     };
 
-    compound_attr_systems::apply_alter(
-        &mut attrs,
-        &attr_bounds,
-        EnergyEffType::default(),
-        delta_val,
-    );
+    compound_attr_systems::apply_alter(&mut attrs, &attr_bounds, cost_type, delta_val);
 }
 
-/// 尝试花费能量(软扣): 直接修改 pending ，能量不足则失败
+/// 尝试花费能量(软扣): 能量不足则失败，直接修改 pending
+///
+/// 一般用于【主动施法】
+///
+/// 若想基于消耗的能力修改法术伤害
+/// - 对于消耗法力：使用 [`EnergyNormalizedAttrEff::get_eff_val`]
+/// - 对于 [`EnergyEffType::OnlyExternalEnergy`]: `Magicka.BoundedAttr.get_pending_value` 计算实际值
 pub fn try_cost_magicka<S: FixedName>(
     magicka: &mut Magicka,
     ex_energy: &mut ExternalEnergy,
     magicka_upper: &MagickaUpper,
     ex_energy_upper: &ExternalEnergyUpper,
     must_ge: f64,
-    eff: AttrAlterEff<S>,
+    eff: EnergyNormalizedAttrEff<S>,
 ) -> bool {
-    let delta_val = eff.calc_alter_val(&magicka.0, &magicka_upper.0);
+    let cost_type = eff.cost_type;
+    let delta_val = eff.eff.get_effect_value();
 
     let mut attrs = EnergyAttrRef { magicka, ex_energy };
     let attr_bounds = EnergyBoundRef {
@@ -78,7 +80,7 @@ pub fn try_cost_magicka<S: FixedName>(
     compound_attr_systems::apply_alter_safety(
         &mut attrs,
         &attr_bounds,
-        EnergyEffType::default(),
+        cost_type,
         delta_val,
         must_ge,
     )

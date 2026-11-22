@@ -76,7 +76,7 @@ use crate::{
     },
 };
 
-/// 提前计算伤害效果，可以实现“替某人承受伤害”的效果
+/// 第一步，提前计算伤害值，可以实现“替某人承受伤害”的效果
 ///
 /// 返回伤害类型，因为要根据伤害类型选择生效的目标属性
 pub fn normalize_damage_eff<S: FixedName>(
@@ -110,7 +110,7 @@ pub fn normalize_damage_eff<S: FixedName>(
     }
 }
 
-/// 推入伤害 buffer
+/// 第二步，推入伤害 buffer
 pub fn push_damages<S: FixedName>(
     svv_eff_buffer: &mut SurvivalEffBuffer<S>,
     eff: SurvivalNormalizedAttrEff<S>,
@@ -118,6 +118,8 @@ pub fn push_damages<S: FixedName>(
     svv_eff_buffer.push(eff);
 }
 
+/// 第三步，一帧内将 buffer 合并
+///
 /// 每帧计算伤害前都先进行同类合并，以减少计算次数
 ///
 /// 同时合并可以规范伤害计算，具体原因如下
@@ -144,7 +146,7 @@ pub fn merge_damages<S: FixedName>(
     merged_svv_effs
 }
 
-/// 对合并后的伤害效果计算伤害
+/// 第四步，对合并后的伤害效果计算伤害
 pub fn apply_damages<S: FixedName>(
     mut merged_svv_effs: MergedSurvivalEffs<S>,
     mut attrs: SurvivalAttrRef,
@@ -180,6 +182,7 @@ pub fn apply_damages<S: FixedName>(
     dmg_info
 }
 
+/// 第二步的另一个分支，尝试扣除血量
 pub fn try_damage<S: FixedName>(
     mut attrs: SurvivalAttrRef,
     attr_bounds: SurvivalBoundRef,

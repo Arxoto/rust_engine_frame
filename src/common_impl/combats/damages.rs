@@ -199,6 +199,12 @@ pub struct SurvivalNormalizedAttrEff<S: FixedName> {
     pub(super) eff: Effect<S>,
 }
 
+impl<S: FixedName> SurvivalNormalizedAttrEff<S> {
+    pub fn get_eff_val(&self) -> f64 {
+        self.eff.get_effect_value()
+    }
+}
+
 #[derive(Debug)]
 pub struct SurvivalEffBuffer<S: FixedName>(Vec<SurvivalNormalizedAttrEff<S>>);
 

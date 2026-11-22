@@ -1,5 +1,3 @@
-use std::marker::PhantomData;
-
 use strum_macros::EnumIter;
 
 use crate::base_lib::{
@@ -10,6 +8,7 @@ use crate::base_lib::{
         bound_attrs::{BoundAttr, BoundRange},
         bounded_attrs::BoundedAttr,
         compound_attr_systems::{CompoundAttr, CompoundAttrBound},
+        effects::Effect,
         modifier_collections::ModifierCollection,
     },
 };
@@ -20,6 +19,8 @@ use crate::base_lib::{
 pub struct Magicka(pub BoundedAttr);
 
 /// 外部能源 环境逸散的自由态能量
+///
+/// 不参与评分系统，根据想要的效果选择：不足以支撑完整施法时是否会损耗自身蓝量
 pub struct ExternalEnergy(pub BoundedAttr);
 
 pub struct MagickaUpper(pub BoundAttr);
@@ -60,10 +61,14 @@ impl AttrLayerType for EnergyAttrLayer {
 // region: 效果定义
 
 /// 能量消耗统一路径
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, EnumIter)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumIter)]
 pub enum EnergyEffType {
-    #[default]
+    /// 额外能量不足时消耗自身法力
     Standard,
+    /// 仅消耗自身法力
+    OnlyMagicka,
+    /// 额外能量不足时也能强制释放
+    OnlyExternalEnergy,
 }
 
 impl AttrLayerEffType for EnergyEffType {
@@ -72,39 +77,36 @@ impl AttrLayerEffType for EnergyEffType {
     fn start_at(&self) -> Self::LayerType {
         match self {
             EnergyEffType::Standard => EnergyAttrLayer::ExternalEnergy,
+            EnergyEffType::OnlyMagicka => EnergyAttrLayer::Magicka,
+            EnergyEffType::OnlyExternalEnergy => EnergyAttrLayer::ExternalEnergy,
         }
     }
 
     fn stop_at(&self) -> Self::LayerType {
         match self {
             EnergyEffType::Standard => EnergyAttrLayer::Magicka,
+            EnergyEffType::OnlyMagicka => EnergyAttrLayer::Magicka,
+            EnergyEffType::OnlyExternalEnergy => EnergyAttrLayer::ExternalEnergy,
         }
     }
 }
 
 // endregion
 
-// region: 能量消耗效果 Buffer
+// region: 归一化效果
 
-/// 由于能量消耗逻辑比较简单，因此未了节省内存空间，不用列表存储实际效果（为了兼容，保留泛型）
+/// 归一化后的效果
+///
+/// 使用 [`super::energy_systems::normalize_energy_eff`]
 #[derive(Debug)]
-pub struct EnergyEffBuffer<S: FixedName>(f64, PhantomData<S>);
-
-impl<S: FixedName> Default for EnergyEffBuffer<S> {
-    fn default() -> Self {
-        Self(0.0, PhantomData)
-    }
+pub struct EnergyNormalizedAttrEff<S: FixedName> {
+    pub(super) cost_type: EnergyEffType,
+    pub(super) eff: Effect<S>,
 }
 
-impl<S: FixedName> EnergyEffBuffer<S> {
-    pub fn push_delta_val(&mut self, v: f64) {
-        self.0 += v;
-    }
-
-    pub fn take_delta_val(&mut self) -> f64 {
-        let delta_val = self.0;
-        self.0 = 0.0;
-        delta_val
+impl<S: FixedName> EnergyNormalizedAttrEff<S> {
+    pub fn get_eff_val(&self) -> f64 {
+        self.eff.get_effect_value()
     }
 }
 

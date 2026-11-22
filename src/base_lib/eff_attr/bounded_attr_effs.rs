@@ -61,7 +61,7 @@ impl<S: FixedName> AttrAlterEff<S> {
         self.eff
     }
 
-    /// 计算 [`AttrAlterEff`] 的绝对值
+    /// 计算 [`AttrAlterEff`] 的绝对值，若想转换效果类型，使用 [`Self::take_eff`]
     pub fn calc_alter_val(&self, bounded_attr: &BoundedAttr, upper_bound: &BoundAttr) -> f64 {
         let eff_val = self.eff.get_effect_value();
         self.alter_type

@@ -24,21 +24,19 @@ use crate::{
     common_impl::combats::{
         combat_additions::ArmorHard,
         combat_inherents::{Belief, Strength},
-        combat_units::{Stamina, StaminaUpper},
         damage_systems,
-        damages::{
-            Health, HealthLower, HealthUpper, SurvivalAttrEff, SurvivalEffBuffer, SurvivalEffType,
-            SurvivalNormalizedAttrEff,
-        },
-        energies::{Magicka, MagickaEnergyLevel, MagickaUpper},
+        damages::{SurvivalAttrEff, SurvivalEffBuffer, SurvivalEffType, SurvivalNormalizedAttrEff},
+        energies::MagickaEnergyLevel,
         energy_systems,
     },
 };
 
+use crate::common_impl::combats::combat_units::*;
+
 const BOUNDED_ATTR_LOWER: f64 = 0.0;
 
 /// 初始化三维的配置参数(由上层传入,不含魔法数字)
-pub struct ThreeBarsConfig {
+pub struct UnitBarsConfig {
     pub health_base: f64,
     pub health_scale: f64,
     pub magicka_base: f64,
@@ -48,14 +46,74 @@ pub struct ThreeBarsConfig {
 }
 
 /// 角色出生三维(按内禀属性生成,返回所有权装配到实体)
-pub struct ThreeBars {
+pub struct UnitBars {
+    // todo 增加 SurvivalEffBuffer ？
     pub health: Health,
-    pub stamina: Stamina,
-    pub magicka: Magicka,
     pub health_upper: HealthUpper,
     pub health_lower: HealthLower,
-    pub stamina_upper: StaminaUpper,
+
+    pub shield_substitute: ShieldSubstitute,
+    pub shield_substitute_upper: ShieldSubstituteUpper,
+
+    pub shield_defence: ShieldDefence,
+    pub shield_defence_upper: ShieldDefenceUpper,
+
+    pub shield_arcane: ShieldArcane,
+    pub shield_arcane_upper: ShieldArcaneUpper,
+
+    pub magicka: Magicka,
     pub magicka_upper: MagickaUpper,
+
+    pub ex_energy: ExternalEnergy,
+    pub ex_energy_upper: ExternalEnergyUpper,
+
+    pub stamina: Stamina,
+    pub stamina_upper: StaminaUpper,
+}
+
+pub struct UnitBarsDisplay {
+    pub health: f64,
+    pub shield_substitute: f64,
+    pub shield_defence: f64,
+    pub shield_arcane: f64,
+    pub survival: f64,
+    pub magicka: f64,
+}
+
+impl UnitBars {
+    pub fn display_val(&self) {
+        // todo 增加复合属性的渲染显示函数
+    }
+}
+
+pub struct UnitEffs {
+    // todo 增加 SurvivalEffBuffer ？
+    pub health_upper: HealthUpperEffs,
+    pub health_lower: HealthLowerEffs,
+
+    pub shield_substitute_upper: ShieldSubstituteUpperEffs,
+    pub shield_defence_upper: ShieldDefenceUpperEffs,
+    pub shield_arcane_upper: ShieldArcaneUpperEffs,
+
+    pub magicka_upper: MagickaUpperEffs,
+    pub ex_energy_upper: ExternalEnergyUpperEffs,
+
+    pub stamina_upper: StaminaUpperEffs,
+}
+
+impl Default for UnitEffs {
+    fn default() -> Self {
+        Self {
+            health_upper: HealthUpperEffs(ModifierCollection::new()),
+            health_lower: HealthLowerEffs(ModifierCollection::new()),
+            shield_substitute_upper: ShieldSubstituteUpperEffs(ModifierCollection::new()),
+            shield_defence_upper: ShieldDefenceUpperEffs(ModifierCollection::new()),
+            shield_arcane_upper: ShieldArcaneUpperEffs(ModifierCollection::new()),
+            magicka_upper: MagickaUpperEffs(ModifierCollection::new()),
+            ex_energy_upper: ExternalEnergyUpperEffs(ModifierCollection::new()),
+            stamina_upper: StaminaUpperEffs(ModifierCollection::new()),
+        }
+    }
 }
 
 /// 生成三维:按内禀属性返回血量/平衡/能量的所有权
@@ -64,7 +122,7 @@ pub struct ThreeBars {
 /// - 血量:`current = max`,经 [`damage_systems::calc_health_max`]
 /// - 平衡:`current = max = config.stamina_max`(与任何内禀属性无关,所有角色相等)
 /// - 能量:`current = 0`、`max` 经 [`energy_systems::calc_magicka_max`]
-pub fn gen_three_bars(strength: &Strength, belief: &Belief, config: &ThreeBarsConfig) -> ThreeBars {
+pub fn gen_unit_bars(strength: &Strength, belief: &Belief, config: &UnitBarsConfig) -> UnitBars {
     let health_max =
         damage_systems::calc_health_max(config.health_base, config.health_scale, strength);
     let magicka_max = energy_systems::calc_magicka_max(
@@ -74,14 +132,24 @@ pub fn gen_three_bars(strength: &Strength, belief: &Belief, config: &ThreeBarsCo
         &config.magicka_energy_level,
     );
 
-    ThreeBars {
+    UnitBars {
         health: Health(BoundedAttr::new(health_max)),
-        stamina: Stamina(BoundedAttr::new(config.stamina_max)),
-        magicka: Magicka(BoundedAttr::new(0.0)),
         health_upper: HealthUpper(BoundAttr::new(health_max)),
         health_lower: HealthLower(BoundAttr::new(0.0)),
-        stamina_upper: StaminaUpper(BoundAttr::new(config.stamina_max)),
+        shield_substitute: ShieldSubstitute(BoundedAttr::new(0.0)),
+        shield_substitute_upper: ShieldSubstituteUpper(BoundAttr::new(0.0)),
+        shield_defence: ShieldDefence(BoundedAttr::new(0.0)),
+        shield_defence_upper: ShieldDefenceUpper(BoundAttr::new(0.0)),
+        shield_arcane: ShieldArcane(BoundedAttr::new(0.0)),
+        shield_arcane_upper: ShieldArcaneUpper(BoundAttr::new(0.0)),
+
+        magicka: Magicka(BoundedAttr::new(0.0)),
         magicka_upper: MagickaUpper(BoundAttr::new(magicka_max)),
+        ex_energy: ExternalEnergy(BoundedAttr::new(0.0)),
+        ex_energy_upper: ExternalEnergyUpper(BoundAttr::new(0.0)),
+
+        stamina: Stamina(BoundedAttr::new(config.stamina_max)),
+        stamina_upper: StaminaUpper(BoundAttr::new(config.stamina_max)),
     }
 }
 
@@ -101,16 +169,16 @@ pub fn gen_shield_defence<S: FixedName>(
     (bound_eff, svv_eff)
 }
 
-/// 生成通用护盾，也可用于提升生命值最大值
-pub fn gen_shield_or_health_upper<S: FixedName>(
+/// 生成提升生命值/护盾效果
+pub fn gen_survival_upper<S: FixedName>(
     upper_bound: &BoundAttr,
+    svv_type: SurvivalEffType,
     eff_type: BoundAttrModifyDimension,
     effect: Effect<S>,
 ) -> (BoundAttrModifier, SurvivalAttrEff<S>) {
     let (bound_eff, alter_eff) =
         AttrAlterEff::gen_effs_for_upper_bound(upper_bound, eff_type, effect);
-    let svv_eff =
-        SurvivalAttrEff::new_from_alter_eff(SurvivalEffType::OnlyShieldDefence, alter_eff);
+    let svv_eff = SurvivalAttrEff::new_from_alter_eff(svv_type, alter_eff);
 
     (bound_eff, svv_eff)
 }
@@ -147,5 +215,3 @@ pub fn clamp_stamina<S: FixedName>(stamina: &mut Stamina, stamina_upper: &Stamin
     let bounded_attr = &mut stamina.0;
     bounded_attr.clamp_by(BoundRange::new(BOUNDED_ATTR_LOWER, &stamina_upper.0));
 }
-
-// todo 增加复合属性的渲染显示函数
