@@ -1,5 +1,4 @@
-use strum::EnumCount;
-use strum_macros::{EnumCount as EnumCountMacro, EnumIter};
+use strum::{EnumCount, EnumIter};
 
 use crate::base_lib::{
     cores::unify_types::FixedName,
@@ -95,7 +94,7 @@ impl AttrLayerType for SurvivalAttrLayer {
 /// - 魔法奥术 [`SurvivalEffType::MagickaArcane`]
 ///   - 伤害 [`Health`] & [`ShieldSubstitute`] & [`ShieldArcane`]
 /// - 破盾专精伤害对应护盾
-#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumCountMacro, EnumIter)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, EnumCount, EnumIter)]
 pub enum SurvivalEffType {
     /// 仅作用于生命值，可用作真实伤害或治疗
     OnlyHealth,

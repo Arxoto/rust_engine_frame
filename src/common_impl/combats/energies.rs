@@ -1,4 +1,4 @@
-use strum_macros::EnumIter;
+use strum::EnumIter;
 
 use crate::base_lib::{
     cores::unify_types::FixedName,

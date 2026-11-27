@@ -19,8 +19,7 @@ bevyproj = ["commonimpl", "bevy"]
 [dependencies]
 rustc-hash = "2.1.1"
 slotmap = "1.1.1"
-strum = "0.28"
-strum_macros = "0.28"
+strum = { version = "0.28", features = ["derive"] }
 godot = { version = "0.4.2", optional = true }
 bevy = { version = "0.18.1", optional = true }
 indexmap = "2.14.0"
